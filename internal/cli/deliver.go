@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"uspto-patents-pp-cli/internal/cliutil"
 )
 
 // DeliverSink describes where command output should be routed when
@@ -44,8 +46,9 @@ func ParseDeliverSink(spec string) (DeliverSink, error) {
 			return DeliverSink{}, fmt.Errorf("--deliver file:<path> requires a path")
 		}
 	case "webhook":
-		if !strings.HasPrefix(target, "http://") && !strings.HasPrefix(target, "https://") {
-			return DeliverSink{}, fmt.Errorf("--deliver webhook:<url> requires an http:// or https:// URL, got %q", target)
+		// PATCH: require https:// (plaintext http:// allowed only for loopback).
+		if err := cliutil.CheckSecureURL(target); err != nil {
+			return DeliverSink{}, fmt.Errorf("--deliver webhook:<url>: %w", err)
 		}
 	default:
 		return DeliverSink{}, fmt.Errorf("unknown --deliver scheme %q (supported: stdout, file, webhook)", scheme)
@@ -100,7 +103,11 @@ func deliverWebhook(url string, body []byte, compact bool) error {
 	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("User-Agent", "uspto-patents-pp-cli/deliver")
 
-	client := &http.Client{Timeout: 30 * time.Second}
+	// PATCH: re-check the URL and use the TLS 1.3 + hybrid ML-KEM client.
+	if err := cliutil.CheckSecureURL(url); err != nil {
+		return fmt.Errorf("posting to webhook: %w", err)
+	}
+	client := cliutil.NewSecureHTTPClient(30 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("posting to webhook: %w", err)
