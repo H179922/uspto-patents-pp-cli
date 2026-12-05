@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "applied_at": "2026-12-05",
+  "base_run_id": "20260509-092118",
+  "base_printing_press_version": "4.2.0",
+  "patches": [
+    {
+      "id": "go-1.27.3",
+      "summary": "Bump go.mod from go 1.26.3 to go 1.27.3.",
+      "reason": "Go 1.27 keeps hybrid ML-KEM on by default and adds stdlib crypto/mldsa for the later signature stage; DefaultGODEBUG for ./cmd/... is empty (no tlsmlkem=0, tlssecpmlkem=0, tlssha1=1, rsa1024min=0).",
+      "files": ["go.mod"]
+    },
+    {
+      "id": "pqc-tls13-hybrid-kex",
+      "summary": "All outbound HTTP clients use one TLS 1.3-only transport preferring X25519MLKEM768, SecP384r1MLKEM1024, then CurveP384, with redirects re-checked.",
+      "reason": "Stage 1 (KEX-first) post-quantum hardening: protect API keys and payloads against harvest-now-decrypt-later without hand-rolled crypto (stdlib crypto/tls only).",
+      "files": [
+        "internal/cliutil/tls.go",
+        "internal/cliutil/tls_test.go",
+        "internal/cliutil/probe.go",
+        "internal/client/client.go",
+        "internal/cli/deliver.go",
+        "internal/cli/feedback.go"
+      ],
+      "validated_outcome": "Live probe 2026-12-05 (Go 1.27.3): api.uspto.gov offers TLS 1.3 and 1.2, groups X25519/P-384, and no ML-KEM group (X25519MLKEM768-only, SecP384r1MLKEM1024-only and SecP256r1MLKEM768-only ClientHellos get EOF). Under this policy it negotiates TLS 1.3 + CurveP384 + TLS_AES_128_GCM_SHA256, so the live API keeps working but stays classical until USPTO deploys ML-KEM."
+    },
+    {
+      "id": "reject-plaintext-urls",
+      "summary": "base_url / USPTO_PATENTS_BASE_URL, --deliver webhook:, and the feedback endpoint must be https://; http:// is allowed only for localhost, 127.0.0.0/8 and ::1.",
+      "reason": "A plaintext base URL would send the USPTO API key in clear; the loopback carve-out keeps printing-press verify mock servers and httptest working.",
+      "files": [
+        "internal/cliutil/tls.go",
+        "internal/config/config.go",
+        "internal/config/config_test.go",
+        "internal/cli/deliver.go",
+        "internal/cli/feedback.go",
+        "internal/cli/deliver_tls_test.go"
+      ]
+    }
+  ]
+}

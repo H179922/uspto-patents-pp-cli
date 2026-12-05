@@ -71,7 +71,8 @@ func ProbeReachable(ctx context.Context, client *http.Client, url string) (statu
 		// global DefaultClient has none, so a nil-client probe against
 		// a slow host would hang. Callers passing their own client are
 		// expected to set Timeout themselves.
-		client = &http.Client{Timeout: defaultProbeTimeout}
+		// PATCH: nil-client fallback uses the TLS 1.3 + hybrid ML-KEM client.
+		client = NewSecureHTTPClient(defaultProbeTimeout)
 	}
 	req, reqErr := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if reqErr != nil {

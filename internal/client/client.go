@@ -47,7 +47,10 @@ func (e *APIError) Error() string {
 }
 
 func newHTTPClient(timeout time.Duration, jar http.CookieJar) *http.Client {
-	return &http.Client{Timeout: timeout, Jar: jar}
+	// PATCH: TLS 1.3 + hybrid ML-KEM transport and redirect guard via cliutil.NewSecureHTTPClient.
+	c := cliutil.NewSecureHTTPClient(timeout)
+	c.Jar = jar
+	return c
 }
 
 func New(cfg *config.Config, timeout time.Duration, rateLimit float64) *Client {

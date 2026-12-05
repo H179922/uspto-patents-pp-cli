@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"uspto-patents-pp-cli/internal/cliutil"
 )
 
 // FeedbackEntry is one line in the local feedback ledger. Every run of
@@ -82,7 +84,11 @@ func postFeedback(url string, entry FeedbackEntry) error {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "uspto-patents-pp-cli/feedback")
-	client := &http.Client{Timeout: 15 * time.Second}
+	// PATCH: reject non-loopback http:// and use the TLS 1.3 + hybrid ML-KEM client.
+	if err := cliutil.CheckSecureURL(url); err != nil {
+		return fmt.Errorf("posting feedback: %w", err)
+	}
+	client := cliutil.NewSecureHTTPClient(15 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("posting feedback: %w", err)
