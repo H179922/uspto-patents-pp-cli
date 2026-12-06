@@ -39,6 +39,21 @@ archives:
         formats: [zip]
 checksum:
   name_template: checksums.txt
+# PATCH: sign checksums.txt with cosign (Sigstore keyless in CI) into a
+# Sigstore bundle, checksums.txt.sigstore.json. Signing the checksum file
+# covers every archive it lists. Keyless Fulcio certificates are classical
+# ECDSA P-256 today; this is transitional until Sigstore/cosign ship ML-DSA
+# (FIPS 204). See README "Verifying releases".
+signs:
+  - id: checksums-cosign
+    cmd: cosign
+    artifacts: checksum
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - --yes
+      - --bundle=${signature}
+      - ${artifact}
 brews:
   - name: uspto-patents-pp-cli
     repository:
