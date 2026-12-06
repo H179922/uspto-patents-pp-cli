@@ -29,6 +29,37 @@ The generated install path is category-agnostic until this CLI is published. If 
 
 Download a pre-built binary for your platform from the [latest release](https://github.com/mvanhorn/printing-press-library/releases/tag/uspto-patents-current). On macOS, clear the Gatekeeper quarantine: `xattr -d com.apple.quarantine <binary>`. On Unix, mark it executable: `chmod +x <binary>`.
 
+### Verifying releases
+
+<!-- PATCH: release signing + provenance docs (Stage 2, see .printing-press-patches.json). -->
+
+Releases built by this repository's `release` workflow ([`.github/workflows/release.yml`](.github/workflows/release.yml)) ship two pieces of evidence:
+
+- `checksums.txt.sigstore.json`: a [Sigstore](https://www.sigstore.dev/) bundle signing `checksums.txt`, made with `cosign` keyless signing from the workflow's GitHub OIDC identity and logged in the public Rekor transparency log.
+- A [GitHub build-provenance attestation](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations) (SLSA provenance) for every archive listed in `checksums.txt`.
+
+Download the archive you want plus `checksums.txt` and `checksums.txt.sigstore.json` from the [releases page](https://github.com/H179922/uspto-patents-pp-cli/releases). Then, with `TAG` set to the release tag (for example `v1.2.3`):
+
+```bash
+# 1. Check that checksums.txt was signed by this repo's release workflow for this tag.
+cosign verify-blob \
+  --bundle checksums.txt.sigstore.json \
+  --certificate-identity "https://github.com/H179922/uspto-patents-pp-cli/.github/workflows/release.yml@refs/tags/${TAG}" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  checksums.txt
+
+# 2. Check that your archive matches the signed checksum.
+sha256sum --ignore-missing -c checksums.txt     # macOS: shasum -a 256 --ignore-missing -c checksums.txt
+
+# 3. Check the build-provenance attestation for the archive.
+gh attestation verify uspto-patents-pp-cli_<version>_<os>_<arch>.tar.gz \
+  --repo H179922/uspto-patents-pp-cli
+```
+
+Requires cosign v2.4 or newer (v3 recommended) and a recent `gh`.
+
+**Post-quantum status, stated plainly.** These signatures are not post-quantum. Sigstore's keyless flow issues short-lived Fulcio certificates with classical ECDSA P-256 keys, and GitHub attestations use the same Sigstore infrastructure. Treat this as a transitional state: the CLI's network transport already prefers hybrid ML-KEM key exchange (Stage 1), and signing will move to ML-DSA (FIPS 204) once Sigstore/cosign support it. Until then, a future attacker with a cryptographically relevant quantum computer could in principle forge these classical signatures. The Rekor log records what was signed and when, but its own signatures are classical too, so it is not a post-quantum guarantee either.
+
 <!-- pp-hermes-install-anchor -->
 ## Install for Hermes
 

@@ -1,0 +1,96 @@
+# PATCH: tag-triggered GoReleaser release with cosign (Sigstore keyless)
+# signing of checksums.txt and GitHub build-provenance attestations.
+#
+# - push of a v* tag: full release to GitHub Releases.
+# - workflow_dispatch: dry run. Builds a --snapshot, signs checksums.txt
+#   (this writes an entry to the public Rekor log) and uploads dist/ as a
+#   workflow artifact. Nothing is published to GitHub Releases.
+#
+# Sigstore keyless certificates are classical ECDSA P-256 today. That is a
+# transitional state until Sigstore/cosign adopt ML-DSA (FIPS 204).
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the GitHub release and upload assets
+      id-token: write # OIDC token for Sigstore keyless signing + attestations
+      attestations: write # actions/attest-build-provenance
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.3"
+          cache: false # no shared module cache in the release path
+
+      - name: PQC gate (DefaultGODEBUG must not disable hybrid ML-KEM)
+        run: |
+          set -euo pipefail
+          dg="$(go list -f '{{.ImportPath}} DefaultGODEBUG={{.DefaultGODEBUG}}' ./cmd/...)"
+          echo "$dg"
+          if grep -Eq '(=|,)(tlsmlkem|tlssecpmlkem)=0(,|$)' <<<"$dg"; then
+            echo "::error::DefaultGODEBUG disables hybrid ML-KEM key exchange (tlsmlkem=0 or tlssecpmlkem=0). Refusing to release."
+            exit 1
+          fi
+
+      - name: Test
+        run: go test ./...
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: "v3.1.6"
+
+      - name: GoReleaser
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: "v2.20.4"
+          # Tags publish; workflow_dispatch builds a --snapshot dry run.
+          # homebrew skipped until h179922/homebrew-tap exists.
+          args: release --clean --skip=homebrew ${{ github.event_name == 'workflow_dispatch' && '--snapshot' || '' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify checksums.txt signature
+        run: |
+          set -euo pipefail
+          cosign verify-blob \
+            --bundle dist/checksums.txt.sigstore.json \
+            --certificate-identity "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/.github/workflows/release.yml@${GITHUB_REF}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            dist/checksums.txt
+
+      - name: Attest build provenance
+        if: github.event_name == 'push'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/checksums.txt
+
+      - name: Upload dry-run dist
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: snapshot-dist
+          path: dist/
+          retention-days: 7

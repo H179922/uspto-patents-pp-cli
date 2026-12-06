@@ -36,6 +36,17 @@
         "internal/cli/feedback.go",
         "internal/cli/deliver_tls_test.go"
       ]
+    },
+    {
+      "id": "release-signing-provenance",
+      "summary": "GoReleaser signs checksums.txt with cosign keyless into checksums.txt.sigstore.json; a SHA-pinned tag-triggered release workflow (Go 1.27.3) gates on DefaultGODEBUG, verifies the signature, and attests build provenance for every archive.",
+      "reason": "Stage 2 (release & artifact signing): users can verify downloads came from this repo's workflow without hand-rolled crypto. Sigstore keyless certificates are classical ECDSA P-256 until Sigstore/cosign adopt ML-DSA (FIPS 204).",
+      "files": [
+        ".goreleaser.yaml",
+        ".github/workflows/release.yml",
+        "README.md"
+      ],
+      "validated_outcome": "2026-12-05 local: goreleaser 2.20.4 snapshot signed with a throwaway P-384 key (cosign v3.1.6, tlog off); verify-blob passed on checksums.txt and failed on a one-byte-tampered copy; actionlint 1.7.12 clean. Keyless signing and attestation are first exercised by a post-merge workflow_dispatch dry run or the first v* tag."
     }
   ]
 }
